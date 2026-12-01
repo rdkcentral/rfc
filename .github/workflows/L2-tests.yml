@@ -102,6 +102,7 @@ jobs:
         if: always()
         run: |
           set +e
+          docker exec -i native-platform /bin/bash -c "pkill -TERM -x rfcMgr 2>/dev/null || true; for i in $(seq 1 30); do pgrep -x rfcMgr >/dev/null 2>&1 || break; sleep 1; done"
           docker exec -i native-platform /bin/bash -c "cd /mnt/L2_CONTAINER_SHARED_VOLUME/ && export RFC_L2_COVERAGE=1 && sh ./run_l2_coverage.sh collect"
           echo $? > /tmp/rfc_collection_status
           exit 0
@@ -113,6 +114,9 @@ jobs:
           docker cp native-platform:/tmp/rfc_test_report /tmp/L2_TEST_RESULTS || true
           docker cp native-platform:/tmp/l2_coverage /tmp/l2_coverage || true
           mkdir -p /tmp/l2_coverage
+          if [ -s /tmp/l2_coverage/coverage.info ]; then
+            sed -i "s#/mnt/L2_CONTAINER_SHARED_VOLUME/#${GITHUB_WORKSPACE}/#g" /tmp/l2_coverage/coverage.info
+          fi
 
       - name: Generate shared Markdown L2 report
         if: always()

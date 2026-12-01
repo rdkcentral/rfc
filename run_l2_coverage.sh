@@ -26,7 +26,7 @@ lcov_capture() {
         return 1
     fi
 
-    if ! lcov --capture --ignore-errors gcov,mismatch,source,negative,unused --directory "$WORKDIR" --base-directory "$WORKDIR" --output-file "$RUNTIME"; then
+    if ! lcov $LCOV_RC --capture --directory "$WORKDIR" --base-directory "$WORKDIR" --output-file "$RUNTIME"; then
         cleanup_message "lcov runtime capture failed"
         return 1
     fi
@@ -36,20 +36,17 @@ lcov_capture() {
         return 1
     fi
 
-    if ! lcov --add-tracefile "$BASELINE" --add-tracefile "$RUNTIME" --ignore-errors mismatch,negative,unused --output-file "$COVERAGE_DIR/merged.info"; then
+    if ! lcov --add-tracefile "$BASELINE" --add-tracefile "$RUNTIME" --output-file "$COVERAGE_DIR/merged.info"; then
         cleanup_message "lcov baseline/runtime merge failed"
         return 1
     fi
 
-    if ! lcov --remove "$COVERAGE_DIR/merged.info" '/usr/*' '*/gtest/*' '*/mocks/*' '*/rfcapi/rfcapi_test.cpp' --ignore-errors unused --output-file "$COVERAGE_DIR/scoped.info"; then
+    if ! lcov --remove "$COVERAGE_DIR/merged.info" '/usr/*' '*/gtest/*' '*/mocks/*' '*/rfcapi/rfcapi_test.cpp' --output-file "$COVERAGE_DIR/scoped.info"; then
         cleanup_message "lcov component filtering failed"
         return 1
     fi
 
-    if ! lcov --extract "$COVERAGE_DIR/scoped.info" '*/rfcMgr/*' '*/rfcapi/*' '*/tr181api/*' '*/utils/*' --ignore-errors unused --output-file "$TRACEFILE"; then
-        cleanup_message "lcov component extraction failed"
-        return 1
-    fi
+    cp "$COVERAGE_DIR/scoped.info" "$TRACEFILE"
 
     if [ ! -s "$TRACEFILE" ]; then
         cleanup_message "no component source records in LCOV trace"
@@ -77,7 +74,7 @@ case "${1:-prepare}" in
                 cleanup_message "coverage build produced no gcno build notes"
                 exit 1
             fi
-            if ! lcov --capture --initial --directory "$WORKDIR" --base-directory "$WORKDIR" --output-file "$BASELINE"; then
+            if ! lcov $LCOV_RC --capture --initial --directory "$WORKDIR" --base-directory "$WORKDIR" --output-file "$BASELINE"; then
                 cleanup_message "failed to create initial LCOV baseline"
                 exit 1
             fi

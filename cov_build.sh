@@ -19,8 +19,8 @@
 ####################################################################################
 
 if [ "${RFC_L2_COVERAGE:-0}" = "1" ]; then
-    export CFLAGS="-g -O0 --coverage ${CFLAGS:-}"
-    export CXXFLAGS="-g -O0 --coverage -Wno-format -Wno-unused-variable ${CXXFLAGS:-}"
+    export CFLAGS="-DUSECOV -fprofile-abs-path -g -O0 --coverage ${CFLAGS:-}"
+    export CXXFLAGS="-DUSECOV -fprofile-abs-path -g -O0 --coverage -Wno-format -Wno-unused-variable ${CXXFLAGS:-}"
     export LDFLAGS="-lgcov --coverage ${LDFLAGS:-}"
 fi
 
