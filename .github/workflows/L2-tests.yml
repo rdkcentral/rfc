@@ -69,14 +69,6 @@ jobs:
       - name: Start l2-container service
         run: docker run -d --name native-platform --link mockxconf -e ENABLE_MTLS=true -v ${{ github.workspace }}:/mnt/L2_CONTAINER_SHARED_VOLUME ghcr.io/rdkcentral/docker-device-mgt-service-test/native-platform:latest
 
-      - name: Normalize coverage script for container lcov compatibility
-        run: |
-          sed -i -E 's/[[:space:]]+--ignore-errors[[:space:]]+[^ ;]+//g' run_l2_coverage.sh
-          if grep -n -- '--ignore-errors' run_l2_coverage.sh; then
-            echo "Unsupported lcov ignore-errors option is still present" >&2
-            exit 1
-          fi
-
       - name: Build RFC with gcov instrumentation and prepare coverage baseline
         run: |
           docker exec -i native-platform /bin/bash -c "cd /mnt/L2_CONTAINER_SHARED_VOLUME/ && export RFC_L2_COVERAGE=1 && sh ./cov_build.sh && sh ./run_l2_coverage.sh prepare"
@@ -102,7 +94,7 @@ jobs:
         if: always()
         run: |
           set +e
-          docker exec -i native-platform /bin/bash -c "pkill -TERM -x rfcMgr 2>/dev/null || true; for i in $(seq 1 30); do pgrep -x rfcMgr >/dev/null 2>&1 || break; sleep 1; done"
+          docker exec -i native-platform /bin/bash -c 'pkill -TERM -x rfcMgr 2>/dev/null || true; i=0; while [ $i -lt 30 ]; do pgrep -x rfcMgr >/dev/null 2>&1 || break; i=$((i+1)); sleep 1; done'
           docker exec -i native-platform /bin/bash -c "cd /mnt/L2_CONTAINER_SHARED_VOLUME/ && export RFC_L2_COVERAGE=1 && sh ./run_l2_coverage.sh collect"
           echo $? > /tmp/rfc_collection_status
           exit 0

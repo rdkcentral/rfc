@@ -26,7 +26,7 @@ lcov_capture() {
         return 1
     fi
 
-    if ! lcov $LCOV_RC --capture --directory "$WORKDIR" --base-directory "$WORKDIR" --output-file "$RUNTIME"; then
+    if ! lcov --capture --directory "$WORKDIR" --base-directory "$WORKDIR" --output-file "$RUNTIME"; then
         cleanup_message "lcov runtime capture failed"
         return 1
     fi
@@ -74,7 +74,7 @@ case "${1:-prepare}" in
                 cleanup_message "coverage build produced no gcno build notes"
                 exit 1
             fi
-            if ! lcov $LCOV_RC --capture --initial --directory "$WORKDIR" --base-directory "$WORKDIR" --output-file "$BASELINE"; then
+            if ! lcov --capture --initial --directory "$WORKDIR" --base-directory "$WORKDIR" --output-file "$BASELINE"; then
                 cleanup_message "failed to create initial LCOV baseline"
                 exit 1
             fi
