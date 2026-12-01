@@ -41,7 +41,7 @@ lcov_capture() {
         return 1
     fi
 
-    if ! lcov --remove "$COVERAGE_DIR/merged.info" '/usr/*' '*/gtest/*' '*/mocks/*' '*/rfcapi/rfcapi_test.cpp' --output-file "$COVERAGE_DIR/scoped.info"; then
+    if ! lcov --remove "$COVERAGE_DIR/merged.info" '/usr/*' '*/gtest/*' '*/mocks/*' '*/rfcapi/rfcapi_test.cpp' '*/conftest.c' --output-file "$COVERAGE_DIR/scoped.info"; then
         cleanup_message "lcov component filtering failed"
         return 1
     fi

@@ -114,14 +114,25 @@ jobs:
         if: always()
         run: |
           if [ -s /tmp/l2_coverage/coverage.info ]; then
-            python3 docker-device-mgt-service-test/generate_l2_coverage_report.py \
-              --component "RFC" \
-              --report-details test/functional-tests/l2_coverage_details.json \
-              --tracefile /tmp/l2_coverage/coverage.info \
-              --src-dir "${{ github.workspace }}" \
-              --features-dir test/functional-tests/features \
-              --tests-dir test/functional-tests/tests \
-              --output /tmp/l2_coverage/L2_Coverage.md
+            REPORT_DETAILS="${GITHUB_WORKSPACE}/test/functional-tests/l2_coverage_details.json"
+            if [ -s "$REPORT_DETAILS" ]; then
+              python3 docker-device-mgt-service-test/generate_l2_coverage_report.py \
+                --component "RFC" \
+                --report-details "$REPORT_DETAILS" \
+                --tracefile /tmp/l2_coverage/coverage.info \
+                --src-dir "${GITHUB_WORKSPACE}" \
+                --features-dir "${GITHUB_WORKSPACE}/test/functional-tests/features" \
+                --tests-dir "${GITHUB_WORKSPACE}/test/functional-tests/tests" \
+                --output /tmp/l2_coverage/L2_Coverage.md
+            else
+              python3 docker-device-mgt-service-test/generate_l2_coverage_report.py \
+                --component "RFC" \
+                --tracefile /tmp/l2_coverage/coverage.info \
+                --src-dir "${GITHUB_WORKSPACE}" \
+                --features-dir "${GITHUB_WORKSPACE}/test/functional-tests/features" \
+                --tests-dir "${GITHUB_WORKSPACE}/test/functional-tests/tests" \
+                --output /tmp/l2_coverage/L2_Coverage.md
+            fi
           else
             echo "RFC LCOV coverage.info is missing or empty" >&2
             exit 1
