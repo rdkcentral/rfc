@@ -659,7 +659,7 @@ namespace rfc {
         RDK_LOG(RDK_LOG_INFO, LOG_RFCMGR, "[%s][%d] Configuring cron job: %s\n", __FUNCTION__, __LINE__, adjustedCron.c_str());
 
 #ifdef RDKC
-    std::string cronEntry = adjustedCron + " /usr/bin/rfcMgr >> /opt/logs/rfcscript.log 2>&1";
+        std::string cronEntry = adjustedCron + " /bin/sh /lib/rdk/start_rfc.sh >> /opt/logs/rfcscript.log 2>&1";
 #else
         std::string cronEntry = adjustedCron + " /usr/bin/rfcMgr >> /rdklogs/logs/dcmrfc.log.0 2>&1";
 #endif
@@ -715,7 +715,11 @@ namespace rfc {
                 RDK_LOG(RDK_LOG_DEBUG, LOG_RFCMGR, "[%s][%d] Existing crontab content found empty\n", __FUNCTION__, __LINE__);
         }
 
+#ifdef RDKC
+        int sedResult = v_secure_system("sed -i '/rfcMgr/d; /RFCbase\\.sh/d; /start_rfc\\.sh/d' %s", tempFile.c_str());
+#else
         int sedResult = v_secure_system("sed -i '/rfcMgr/d; /RFCbase\\.sh/d' %s", tempFile.c_str());
+#endif
         if (sedResult != 0) {
             RDK_LOG(RDK_LOG_WARN, LOG_RFCMGR, "[%s][%d] No existing crontab found for RFC script \n", __FUNCTION__, __LINE__);
         }
