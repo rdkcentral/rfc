@@ -29,7 +29,25 @@ sed -i '1a MTLS,OPERFB_P12,P12,file:///etc/ssl/certs/client.p12,cfgOpsCert' /etc
 
 rbuscli set Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.Control.ConfigSetTime uint32 1763118860
 
+# lcov baseline: zero counters before any test runs (collected at the end of run_l2_reboot_trigger.sh)
+COV_DIR="/tmp/l2_coverage"
+TEST_STATUS=0
+if [ "${RFC_L2_COVERAGE:-0}" = "1" ]; then
+    mkdir -p "$COV_DIR"
+    rm -f "$COV_DIR"/*.info
+    find "$(pwd)" -name '*.gcda' -delete
+    lcov --capture --initial --directory "$(pwd)" --base-directory "$(pwd)" \
+         --output-file "$COV_DIR/coverage_base.info" || TEST_STATUS=1
+fi
+
 # Run L2 Test cases
+pytest() {
+    command pytest "$@"
+    rc=$?
+    if [ "$rc" -ne 0 ]; then TEST_STATUS=1; fi
+    return "$rc"
+}
+
 pytest --json-report --json-report-summary --json-report-file $RESULT_DIR/rfc_single_instance_run.json test/functional-tests/tests/test_rfc_single_instance_run.py
 
 pytest --json-report --json-report-summary --json-report-file $RESULT_DIR/rfc_device_offline.json test/functional-tests/tests/test_rfc_device_offline_status.py
@@ -70,3 +88,6 @@ pytest --json-report --json-report-summary --json-report-file $RESULT_DIR/rfc_xc
 pytest --json-report --json-report-summary --json-report-file $RESULT_DIR/rfc_override_rfc_prop.json test/functional-tests/tests/test_rfc_override_rfc_prop.py
 
 pytest --json-report --json-report-summary --json-report-file $RESULT_DIR/rfc_static_cert_selector.json test/functional-tests/tests/test_rfc_static_cert_selector.py
+
+exit "$TEST_STATUS"
+
