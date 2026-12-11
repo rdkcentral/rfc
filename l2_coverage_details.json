@@ -11,6 +11,12 @@
     "rfcMgr/rfc_xconf_handler.cpp",
     "rfcMgr/xconf_handler.cpp"
   ],
+  "test_aliases": {
+    "rfc_data.feature": "test_rfc_xconf_rfc_data.py",
+    "rfc_dynamic_cert_selector.feature": "test_rfc_dynamic_static_cert_selector.py",
+    "rfc_reboot_required.feature": "test_rfc_xconf_reboot.py",
+    "rfc_xconf_configsetHash_time.feature": "test_rfc_xconf_configsethash_time.py"
+  },
   "behavior_detail": [
     "Runtime function and line coverage is produced by the aggregate RFC L2 suite.",
     "Feature and test counts are static traceability signals, not proof of scenario pass or source execution."
@@ -23,8 +29,7 @@
     "L2 runs in the native-platform container against the mock-xconf service.",
     "LCOV is filtered to RFC production roots and excludes /usr, gtest, and mocks.",
     "Coverage collection requires normal rfcMgr process exits so the gcov runtime writes .gcda counters.",
-    "The shared Markdown generator heuristically inventories C functions; RFC native LCOV/HTML remain the authoritative runtime line evidence for C++ sources.",
+    "Function and line totals come from lcov FNF/FNH/LH/LF records; HTML from genhtml is the detailed runtime evidence.",
     "The report is aggregate and does not attribute coverage to individual features or tests."
   ]
 }
-
