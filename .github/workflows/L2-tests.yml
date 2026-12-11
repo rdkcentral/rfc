@@ -2,7 +2,9 @@ name: L2 Integration Tests for RFC
 
 on:
   pull_request:
-    branches: [ develop, main ]
+    branches: [ feature/l2_cov ]
+  push:
+    branches: [ feature/l2_cov ]
 
 permissions:
   contents: read
@@ -27,7 +29,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: rdkcentral/docker-device-mgt-service-test
-          ref: ace244d4090c403e272c9c1e32fcc42ac9c5342a
+          ref: develop
           path: docker-device-mgt-service-test
           persist-credentials: false
 
@@ -69,9 +71,9 @@ jobs:
       - name: Start l2-container service
         run: docker run -d --name native-platform --link mockxconf -e ENABLE_MTLS=true -v ${{ github.workspace }}:/mnt/L2_CONTAINER_SHARED_VOLUME ghcr.io/rdkcentral/docker-device-mgt-service-test/native-platform:latest
 
-      - name: Build RFC with gcov instrumentation and prepare coverage baseline
+      - name: Build RFC with gcov instrumentation
         run: |
-          docker exec -i native-platform /bin/bash -c "cd /mnt/L2_CONTAINER_SHARED_VOLUME/ && export RFC_L2_COVERAGE=1 && sh ./cov_build.sh && sh ./run_l2_coverage.sh prepare"
+          docker exec -i native-platform /bin/bash -c "cd /mnt/L2_CONTAINER_SHARED_VOLUME/ && export RFC_L2_COVERAGE=1 && sh ./cov_build.sh"
 
       - name: Run RFC L2 suite
         run: |
@@ -88,15 +90,6 @@ jobs:
           set +e
           docker exec -i native-platform /bin/bash -c "cd /mnt/L2_CONTAINER_SHARED_VOLUME/ && export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/usr/lib/x86_64-linux-gnu:/lib/aarch64-linux-gnu:/usr/local/lib && export RFC_L2_COVERAGE=1 && sh run_l2_reboot_trigger.sh"
           echo $? > /tmp/rfc_reboot_l2_status
-          exit 0
-
-      - name: Collect LCOV and HTML coverage
-        if: always()
-        run: |
-          set +e
-          docker exec -i native-platform /bin/bash -c 'pkill -TERM -x rfcMgr 2>/dev/null || true; i=0; while [ $i -lt 30 ]; do pgrep -x rfcMgr >/dev/null 2>&1 || break; i=$((i+1)); sleep 1; done'
-          docker exec -i native-platform /bin/bash -c "cd /mnt/L2_CONTAINER_SHARED_VOLUME/ && export RFC_L2_COVERAGE=1 && sh ./run_l2_coverage.sh collect"
-          echo $? > /tmp/rfc_collection_status
           exit 0
 
       - name: Copy L2 results and coverage artifacts to Host Runner
@@ -156,7 +149,6 @@ jobs:
         run: |
           test "$(cat /tmp/rfc_l2_status 2>/dev/null || echo 1)" = 0
           test "$(cat /tmp/rfc_reboot_l2_status 2>/dev/null || echo 1)" = 0
-          test "$(cat /tmp/rfc_collection_status 2>/dev/null || echo 1)" = 0
 
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v1
