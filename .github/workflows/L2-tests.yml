@@ -2,7 +2,7 @@ name: L2 Integration Tests for RFC
 
 on:
   pull_request:
-    branches: [ feature/l2_cov  ]
+    branches: [ feature/l2_cov ]
   push:
     branches: [ feature/l2_cov ]
 
@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: rdkcentral/docker-device-mgt-service-test
-          ref: develop
+          ref: 368204b87ea0ca0cc4b74fb281929c472967bcc4 # PR #186: C++ LCOV and test aliases
           path: docker-device-mgt-service-test
           persist-credentials: false
 
@@ -113,7 +113,7 @@ jobs:
           fi
           python3 docker-device-mgt-service-test/generate_l2_coverage_report.py \
             --component "RFC" \
-            --report-details test/functional-tests/l2_coverage_details.json \
+            --report-details l2_coverage_details.json \
             --tracefile /tmp/l2_coverage/coverage.info \
             --src-dir "${GITHUB_WORKSPACE}" \
             --features-dir test/functional-tests/features \
