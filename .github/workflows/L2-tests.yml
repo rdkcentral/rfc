@@ -2,12 +2,12 @@ name: L2 Integration Tests for RFC
 
 on:
   pull_request:
-    branches: [ feature/l2_cov ]
+    branches: [ feature/l2_cov  ]
   push:
     branches: [ feature/l2_cov ]
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   AUTOMATICS_UNAME: ${{ secrets.AUTOMATICS_UNAME }}
@@ -23,7 +23,7 @@ jobs:
       - name: Checkout RFC Code
         uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Checkout pinned shared L2 report generator
         uses: actions/checkout@v4
@@ -104,38 +104,27 @@ jobs:
           fi
 
       - name: Generate shared Markdown L2 report
+        id: generate_report
         if: always()
         run: |
-          if [ -s /tmp/l2_coverage/coverage.info ]; then
-            REPORT_DETAILS="${GITHUB_WORKSPACE}/test/functional-tests/l2_coverage_details.json"
-            if [ -s "$REPORT_DETAILS" ]; then
-              python3 docker-device-mgt-service-test/generate_l2_coverage_report.py \
-                --component "RFC" \
-                --report-details "$REPORT_DETAILS" \
-                --tracefile /tmp/l2_coverage/coverage.info \
-                --src-dir "${GITHUB_WORKSPACE}" \
-                --features-dir "${GITHUB_WORKSPACE}/test/functional-tests/features" \
-                --tests-dir "${GITHUB_WORKSPACE}/test/functional-tests/tests" \
-                --output /tmp/l2_coverage/L2_Coverage.md
-            else
-              python3 docker-device-mgt-service-test/generate_l2_coverage_report.py \
-                --component "RFC" \
-                --tracefile /tmp/l2_coverage/coverage.info \
-                --src-dir "${GITHUB_WORKSPACE}" \
-                --features-dir "${GITHUB_WORKSPACE}/test/functional-tests/features" \
-                --tests-dir "${GITHUB_WORKSPACE}/test/functional-tests/tests" \
-                --output /tmp/l2_coverage/L2_Coverage.md
-            fi
-          else
+          if [ ! -s /tmp/l2_coverage/coverage.info ]; then
             echo "RFC LCOV coverage.info is missing or empty" >&2
             exit 1
           fi
+          python3 docker-device-mgt-service-test/generate_l2_coverage_report.py \
+            --component "RFC" \
+            --report-details test/functional-tests/l2_coverage_details.json \
+            --tracefile /tmp/l2_coverage/coverage.info \
+            --src-dir "${GITHUB_WORKSPACE}" \
+            --features-dir test/functional-tests/features \
+            --tests-dir test/functional-tests/tests \
+            --output /tmp/l2_coverage/L2_Coverage.md
 
       - name: Upload LCOV, HTML, Markdown, and L2 diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rfc-l2-coverage-${{ github.event.pull_request.head.sha }}
+          name: rfc-l2-coverage-${{ github.event.pull_request.head.sha || github.sha }}
           if-no-files-found: error
           retention-days: 30
           path: |
@@ -163,4 +152,25 @@ jobs:
         run: |
           docker cp /tmp/L2_TEST_RESULTS ci-container:/tmp/L2_TEST_RESULTS
           docker exec -i ci-container bash -c "cd /mnt/L2_CONTAINER_SHARED_VOLUME && git config --global --add safe.directory /mnt/L2_CONTAINER_SHARED_VOLUME && gtest-json-result-push.py /tmp/L2_TEST_RESULTS https://rdkeorchestrationservice.apps.cloud.comcast.net/rdke_orchestration_api/push_unit_test_results /mnt/L2_CONTAINER_SHARED_VOLUME"
+
+      - name: Commit L2_Coverage.md
+        if: >-
+          success() && steps.generate_report.outcome == 'success' &&
+          (github.event_name == 'push' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          REPORT_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          test -s /tmp/l2_coverage/L2_Coverage.md
+          cp /tmp/l2_coverage/L2_Coverage.md test/functional-tests/L2_Coverage.md
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -- test/functional-tests/L2_Coverage.md
+          if git diff --cached --quiet; then
+            echo "L2 coverage report is unchanged."
+            exit 0
+          fi
+          git commit -m "ci: regenerate L2_Coverage.md [skip ci]" \
+            -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+          git push origin "HEAD:refs/heads/$REPORT_BRANCH"
 
