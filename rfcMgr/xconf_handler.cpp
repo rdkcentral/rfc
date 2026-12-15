@@ -21,7 +21,7 @@
  */
 
 #include "xconf_handler.h"
-#if defined(RDKB_SUPPORT) || defined(RDKC)
+#if (defined(RDKB_SUPPORT) || defined(RDKC)) && !defined(_PLATFORM_BANANAPI_R4_)
 #include "deviceUtils.h"
 #endif
 #if defined(RDKC)
