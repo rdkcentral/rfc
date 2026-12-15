@@ -2,9 +2,9 @@ name: L2 Integration Tests for RFC
 
 on:
   pull_request:
-    branches: [ feature/l2_cov ]
+    branches: [ develop, main ]
   push:
-    branches: [ feature/l2_cov ]
+    branches: [ develop, main ]
 
 permissions:
   contents: write
@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: rdkcentral/docker-device-mgt-service-test
-          ref: 368204b87ea0ca0cc4b74fb281929c472967bcc4 # PR #186: C++ LCOV and test aliases
+          ref: develop
           path: docker-device-mgt-service-test
           persist-credentials: false
 
