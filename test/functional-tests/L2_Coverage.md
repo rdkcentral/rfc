@@ -1,6 +1,6 @@
 # RFC L2 Coverage Report
 
-**Generated:** 2026-12-14  
+**Generated:** 2026-12-15  
 **Component:** `RFC` (`rfcMgr, rfcapi, tr181api, utils`)  
 **Test suite:** `test/functional-tests/tests`  
 **Coverage tool:** lcov (source-level instrumentation via `--coverage`)
@@ -17,7 +17,7 @@
 | Functions hit (lcov) | 76 |
 | Functions not hit (lcov) | 68 |
 | Current functional coverage (lcov) | 52.8% |
-| Target L2 functional coverage | No policy gate configured |
+| Target L2 functional coverage | 100% |
 
 > Function counts and hits use lcov FNF/FNH records from matched source files.
 > Source discovery includes C and C++ files under `rfcMgr, rfcapi, tr181api, utils/**/*.{c,cc,cpp,cxx}`; coverage is limited to files recorded by lcov.
