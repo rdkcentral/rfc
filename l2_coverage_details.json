@@ -2,7 +2,7 @@
   "component_id": "RFC",
   "source_label": "rfcMgr, rfcapi, tr181api, utils",
   "test_suite": "test/functional-tests/tests",
-  "target_coverage": "No policy gate configured",
+  "target_coverage": "100%",
   "source_order": [
     "rfcMgr/rfc_main.cpp",
     "rfcMgr/rfc_manager.cpp",
