@@ -36,7 +36,9 @@
 #if defined(RDKB_SUPPORT) || defined(RDKC)
 #include <rbus/rbus.h>
 #include <rbus/rbus_value.h>
+#if !defined(_PLATFORM_BANANAPI_R4_)
 #include "deviceUtils.h"
+#endif
 #endif
 #include <ctime>
 
