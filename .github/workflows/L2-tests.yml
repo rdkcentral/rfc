@@ -1,4 +1,4 @@
-name: L2 Integration Tests for RFC
+name: L2-tests
 
 on:
   pull_request:
@@ -14,7 +14,7 @@ env:
   AUTOMATICS_PASSCODE: ${{ secrets.AUTOMATICS_PASSCODE }}
 
 jobs:
-  execute-l2-tests-on-pr:
+  L2-tests:
     name: Execute L2 Test in L2 Container Environment
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -124,7 +124,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rfc-l2-coverage-${{ github.event.pull_request.head.sha || github.sha }}
+          name: artifacts-L2-rfc
           if-no-files-found: error
           retention-days: 30
           path: |
