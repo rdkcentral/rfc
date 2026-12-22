@@ -41,9 +41,15 @@
 #include "rfcapi.h"
 #include "jsonhandler.h"
 #include "tr181_store_writer.h"
+#include "iarm_test_state.h"
+#include "secure_wrapper_test.h"
 
 using namespace std;
 using namespace rfc;
+
+namespace rfc {
+    int term_event_handler(void);
+}
 
 #define TR181_LOCAL_STORE_FILE "/opt/secure/RFC/tr181localstore.ini"
 #define RFCDEFAULTS_ETC_DIR "/etc/rfcdefaults/"
@@ -59,6 +65,8 @@ extern "C" {
 
 /* Defined by gtest/mocks/mock_curl.cpp */
 extern long simulated_http_code;
+extern CURLcode simulated_curl_result;
+extern std::string simulated_response_body;
 
 
 
@@ -590,6 +598,172 @@ TEST(rfcMgrTest, getPartnerID) {
     }
 }
 
+class RuntimeFeaturePropertiesTest : public ::testing::Test {
+protected:
+    struct SavedFile {
+        std::string path;
+        bool existed;
+        std::string content;
+    };
+
+    void SetUp() override
+    {
+        for (const char* path : {"/tmp/device.properties",
+                                 "/opt/secure/RFC/tr181store.ini",
+                                 "/tmp/.tr69hostif_http_server_ready"}) {
+            SaveFile(path);
+        }
+        if (access("/tmp/.tr69hostif_http_server_ready", F_OK) == 0) {
+            ASSERT_EQ(0, std::remove("/tmp/.tr69hostif_http_server_ready"));
+        }
+    }
+
+    void TearDown() override
+    {
+        for (const SavedFile& saved : savedFiles_) {
+            if (saved.existed) {
+                std::ofstream file(saved.path, std::ios::binary | std::ios::trunc);
+                EXPECT_TRUE(file.is_open()) << saved.path;
+                file << saved.content;
+                file.close();
+                EXPECT_FALSE(file.fail()) << saved.path;
+            } else if (access(saved.path.c_str(), F_OK) == 0) {
+                EXPECT_EQ(0, std::remove(saved.path.c_str())) << saved.path;
+            }
+        }
+    }
+
+    std::vector<SavedFile> savedFiles_;
+
+    void SaveFile(const char* path)
+    {
+        std::ifstream file(path, std::ios::binary);
+        bool existed = file.is_open();
+        std::ostringstream content;
+        if (existed) {
+            content << file.rdbuf();
+        }
+        savedFiles_.push_back({path, existed, content.str()});
+    }
+};
+
+TEST_F(RuntimeFeaturePropertiesTest, ReadsPartnerNameWhenWhoamiIsEnabled)
+{
+    writeToTr181storeFile("WHOAMI_SUPPORT", "true", "/tmp/device.properties", Plain);
+    writeToTr181storeFile(RFC_PARTNERNAME_KEY_STR, "test-partner",
+                         "/opt/secure/RFC/tr181store.ini", Quoted);
+    RuntimeFeatureControlProcessor processor;
+    ASSERT_TRUE(processor.checkWhoamiSupport());
+    char partnerName[1024] = {0};
+    ASSERT_EQ(READ_RFC_SUCCESS,
+              read_RFCProperty("PartnerName", RFC_PARTNERNAME_KEY_STR,
+                               partnerName, sizeof(partnerName)));
+    ASSERT_STREQ("test-partner", partnerName);
+    processor._partnerId = "old-partner";
+
+    processor.GetRFCPartnerID();
+
+    EXPECT_EQ("test-partner", processor._partnerId);
+}
+
+TEST_F(RuntimeFeaturePropertiesTest, UnknownAccountDoesNotRetryWhenWhoamiEnabled)
+{
+    writeToTr181storeFile("WHOAMI_SUPPORT", "true", "/tmp/device.properties", Plain);
+    RuntimeFeatureControlProcessor processor;
+    ASSERT_TRUE(processor.checkWhoamiSupport());
+    processor.rfc_state = Init;
+    processor._RFCKeyAndValueMap[RFC_ACCOUNT_ID_KEY_STR] = "Unknown";
+    processor._accountId = "unknown";
+    processor._valid_accountId = "previous-account";
+
+    processor.GetValidAccountId();
+
+    EXPECT_EQ("unknown", processor._valid_accountId);
+    EXPECT_EQ("unknown", processor._accountId);
+    EXPECT_EQ(Init, processor.rfc_state);
+}
+
+TEST_F(RuntimeFeaturePropertiesTest, UnknownAccountRetriesWhenWhoamiDisabled)
+{
+    writeToTr181storeFile("WHOAMI_SUPPORT", "false", "/tmp/device.properties", Plain);
+    RuntimeFeatureControlProcessor processor;
+    ASSERT_FALSE(processor.checkWhoamiSupport());
+    processor.rfc_state = Init;
+    processor._RFCKeyAndValueMap[RFC_ACCOUNT_ID_KEY_STR] = "Unknown";
+    processor._accountId = "UNKNOWN";
+    processor._valid_accountId = "previous-account";
+
+    processor.GetValidAccountId();
+
+    EXPECT_EQ("UNKNOWN", processor._valid_accountId);
+    EXPECT_EQ("UNKNOWN", processor._accountId);
+    EXPECT_EQ(Redo_With_Valid_Data, processor.rfc_state);
+}
+
+TEST_F(RuntimeFeaturePropertiesTest, PartnerIdWithSpecialCharactersIsRejected)
+{
+    RuntimeFeatureControlProcessor processor;
+    processor.rfc_state = Init;
+    processor._RFCKeyAndValueMap[RFC_PARTNER_ID_KEY_STR] = "invalid@partner";
+    processor._partner_id = "existingpartner";
+    processor._valid_partnerId = "previouspartner";
+
+    processor.GetValidPartnerId();
+
+    EXPECT_EQ("existingpartner", processor._partner_id);
+    EXPECT_EQ("previouspartner", processor._valid_partnerId);
+    EXPECT_EQ(Init, processor.rfc_state);
+}
+
+TEST_F(RuntimeFeaturePropertiesTest, UnknownPartnerResponsePreservesKnownPartner)
+{
+    RuntimeFeatureControlProcessor processor;
+    processor.rfc_state = Init;
+    processor._RFCKeyAndValueMap[RFC_PARTNER_ID_KEY_STR] = "Unknown";
+    processor._partner_id = "existingpartner";
+    processor._valid_partnerId = "previouspartner";
+
+    processor.GetValidPartnerId();
+
+    EXPECT_EQ("existingpartner", processor._partner_id);
+    EXPECT_EQ("Unknown", processor._valid_partnerId);
+    EXPECT_EQ(Init, processor.rfc_state);
+}
+
+TEST_F(RuntimeFeaturePropertiesTest, UnknownPartnerDoesNotRetryWhenWhoamiEnabled)
+{
+    writeToTr181storeFile("WHOAMI_SUPPORT", "true", "/tmp/device.properties", Plain);
+    RuntimeFeatureControlProcessor processor;
+    ASSERT_TRUE(processor.checkWhoamiSupport());
+    processor.rfc_state = Init;
+    processor._RFCKeyAndValueMap[RFC_PARTNER_ID_KEY_STR] = "Unknown";
+    processor._partner_id = "unknown";
+    processor._valid_partnerId = "previouspartner";
+
+    processor.GetValidPartnerId();
+
+    EXPECT_EQ("unknown", processor._partner_id);
+    EXPECT_EQ("unknown", processor._valid_partnerId);
+    EXPECT_EQ(Init, processor.rfc_state);
+}
+
+TEST_F(RuntimeFeaturePropertiesTest, UnknownPartnerRetriesWhenWhoamiDisabled)
+{
+    writeToTr181storeFile("WHOAMI_SUPPORT", "false", "/tmp/device.properties", Plain);
+    RuntimeFeatureControlProcessor processor;
+    ASSERT_FALSE(processor.checkWhoamiSupport());
+    processor.rfc_state = Init;
+    processor._RFCKeyAndValueMap[RFC_PARTNER_ID_KEY_STR] = "Unknown";
+    processor._partner_id = "UNKNOWN";
+    processor._valid_partnerId = "previouspartner";
+
+    processor.GetValidPartnerId();
+
+    EXPECT_EQ("UNKNOWN", processor._partner_id);
+    EXPECT_EQ("UNKNOWN", processor._valid_partnerId);
+    EXPECT_EQ(Redo_With_Valid_Data, processor.rfc_state);
+}
+
 TEST(rfcMgrTest, getExperience) {
     RuntimeFeatureControlProcessor *rfcObj = new RuntimeFeatureControlProcessor();
     rfcObj->GetExperience();
@@ -635,6 +809,36 @@ TEST(rfcMgrTest, isXconfSelectorSlotProd) {
     
 }
 
+TEST(rfcMgrTest, getStoredHashAndTimeUnknownPartner) {
+    RuntimeFeatureControlProcessor processor;
+    processor._last_firmware = "old-firmware";
+    processor._firmware_version = "new-firmware";
+    processor._partner_id = "Unknown";
+    processor._accountId = "valid-account";
+    std::string hashValue = "previous-hash";
+    std::string timeValue = "123";
+
+    processor.GetStoredHashAndTime(hashValue, timeValue);
+
+    EXPECT_EQ("OVERRIDE_HASH", hashValue);
+    EXPECT_EQ("0", timeValue);
+}
+
+TEST(rfcMgrTest, getStoredHashAndTimeUnknownAccount) {
+    RuntimeFeatureControlProcessor processor;
+    processor._last_firmware = "old-firmware";
+    processor._firmware_version = "new-firmware";
+    processor._partner_id = "valid-partner";
+    processor._accountId = "Unknown";
+    std::string hashValue = "previous-hash";
+    std::string timeValue = "123";
+
+    processor.GetStoredHashAndTime(hashValue, timeValue);
+
+    EXPECT_EQ("OVERRIDE_HASH", hashValue);
+    EXPECT_EQ("0", timeValue);
+}
+
 TEST(rfcMgrTest, getStoredHashAndTime) {
     writeToTr181storeFile(RFC_CONFIG_SET_HASH, "TestConfigSetHash", "/opt/secure/RFC/tr181store.ini", Quoted);
     writeToTr181storeFile(RFC_CONFIG_SET_TIME, "TestConfigSetTime", "/opt/secure/RFC/tr181store.ini", Quoted);
@@ -657,6 +861,17 @@ TEST(rfcMgrTest, retrieveHashAndTimeFromPreviousDataSet) {
     EXPECT_EQ(hashValue ,"TestConfigSetHash");
     EXPECT_EQ(valueTime ,"TestConfigSetTime");
     delete rfcObj;
+}
+
+TEST(rfcMgrTest, preProcessJsonResponseLocalSelectorFinishes) {
+    RuntimeFeatureControlProcessor processor;
+    processor.rfc_state = Init;
+    processor._is_first_request = false;
+    processor.rfcSelectOpt = "local";
+
+    processor.PreProcessJsonResponse(xconfResp);
+
+    EXPECT_EQ(Finish, processor.rfc_state);
 }
 
 TEST(rfcMgrTest, preProcessJsonResponse) {
@@ -704,6 +919,17 @@ TEST(rfcMgrTest, notifyTelemetry2RemoteFeatures) {
     RuntimeFeatureControlProcessor *rfcObj = new RuntimeFeatureControlProcessor();
     rfcObj->NotifyTelemetry2RemoteFeatures("/opt/secure/RFC/rfcFeature.list", "ACTIVE");
     delete rfcObj;
+}
+
+TEST(rfcMgrTest, writeFileOpenFailureLogsError) {
+    RuntimeFeatureControlProcessor processor;
+    ::testing::internal::CaptureStdout();
+
+    processor.WriteFile(".", "test-data");
+
+    const std::string output = ::testing::internal::GetCapturedStdout();
+    EXPECT_NE(std::string::npos, output.find(
+        std::string("Unable to open file[") + DIRECTORY_PATH + ".]"));
 }
 
 TEST(rfcMgrTest, writeFile) {
@@ -1211,6 +1437,19 @@ TEST(rfcMgrTest, ProcessXconfUrl) {
     delete rfcObj;
 }
 
+TEST(rfcMgrTest, updateTR181FileOpenFailurePreservesParameters) {
+    RuntimeFeatureControlProcessor processor;
+    std::list<std::string> paramList = {
+        "TR181: Device.DeviceInfo.TestParameter true",
+        "TR181: Device.DeviceInfo.OtherParameter value"
+    };
+    const std::list<std::string> originalParams = paramList;
+
+    processor.updateTR181File(".", paramList);
+
+    EXPECT_EQ(originalParams, paramList);
+}
+
 TEST(rfcMgrTest, updateTR181File) {
     RuntimeFeatureControlProcessor *rfcObj = new RuntimeFeatureControlProcessor();
     std::list<std::string> paramList;
@@ -1260,6 +1499,27 @@ TEST(rfcMgrTest, RFCManagerPostProcess) {
     rfc::RFCManager *rfcmgrObj = new rfc::RFCManager();
     int result =  rfcmgrObj->RFCManagerPostProcess();
     EXPECT_EQ(result, 0);
+}
+
+TEST(rfcMgrTest, RFCManagerPostProcessScriptSucceeds) {
+    ASSERT_EQ(0, system("mkdir -p /lib/rdk"));
+    std::remove(RFC_MGR_IPTBLE_INIT_SCRIPT);
+    write_on_file(RFC_MGR_IPTBLE_INIT_SCRIPT, "exit 0");
+    rfc::RFCManager *rfcmgrObj = new rfc::RFCManager();
+    EXPECT_EQ(SUCCESS, rfcmgrObj->RFCManagerPostProcess());
+    delete rfcmgrObj;
+    std::remove(RFC_MGR_IPTBLE_INIT_SCRIPT);
+}
+
+TEST(rfcMgrTest, RFCManagerPostProcessScriptExecutionFails) {
+    ASSERT_EQ(0, system("mkdir -p /lib/rdk"));
+    std::remove(RFC_MGR_IPTBLE_INIT_SCRIPT);
+    // A script killed by a signal makes v_secure_system return -1.
+    write_on_file(RFC_MGR_IPTBLE_INIT_SCRIPT, "kill -KILL $$");
+    rfc::RFCManager *rfcmgrObj = new rfc::RFCManager();
+    EXPECT_EQ(FAILURE, rfcmgrObj->RFCManagerPostProcess());
+    delete rfcmgrObj;
+    std::remove(RFC_MGR_IPTBLE_INIT_SCRIPT);
 }
 
 TEST(rfcMgrTest, CheckIProuteConnectivity) {
@@ -1317,6 +1577,85 @@ TEST(rfcMgrTest, InitializeIARM) {
     delete rfcmgrObj;
 }
 
+#if defined(USE_IARMBUS)
+struct InitializeIarmCase {
+    IARM_Result_t initResult;
+    IARM_Result_t connectResult;
+    unsigned int connectCalls;
+    unsigned int isConnectedCalls;
+};
+
+class InitializeIarmTest : public ::testing::TestWithParam<InitializeIarmCase> {
+protected:
+    void SetUp() override
+    {
+        iarmTestState = IarmTestState{};
+    }
+
+    void TearDown() override
+    {
+        iarmTestState = IarmTestState{};
+    }
+};
+
+TEST_P(InitializeIarmTest, InitializesDisconnectedBusAndRegistersHandler)
+{
+    rfc::RFCManager manager;
+    const InitializeIarmCase& testCase = GetParam();
+    // The constructor initializes IARM; configure the explicit call afterwards.
+    iarmTestState = IarmTestState{};
+    iarmTestState.registered = 0;
+    iarmTestState.initResult = testCase.initResult;
+    iarmTestState.connectResult = testCase.connectResult;
+
+    manager.InitializeIARM();
+
+    EXPECT_EQ(1u, iarmTestState.initCalls);
+    EXPECT_EQ(testCase.connectCalls, iarmTestState.connectCalls);
+    EXPECT_EQ(testCase.isConnectedCalls, iarmTestState.isConnectedCalls);
+    EXPECT_EQ(1u, iarmTestState.registerCalls);
+    EXPECT_NE(nullptr, iarmTestState.handler);
+    EXPECT_EQ(testCase.isConnectedCalls == 2 ? 1 : 0, iarmTestState.registered);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    InitializationResults, InitializeIarmTest,
+    ::testing::Values(
+        InitializeIarmCase{IARM_RESULT_SUCCESS, IARM_RESULT_SUCCESS, 1, 2},
+        InitializeIarmCase{IARM_RESULT_INVALID_STATE, IARM_RESULT_SUCCESS, 1, 2},
+        InitializeIarmCase{IARM_RESULT_SUCCESS, IARM_RESULT_INVALID_STATE, 1, 2},
+        InitializeIarmCase{IARM_RESULT_IPCCORE_FAIL, IARM_RESULT_SUCCESS, 0, 1},
+        InitializeIarmCase{IARM_RESULT_SUCCESS, IARM_RESULT_IPCCORE_FAIL, 1, 1}));
+
+class TermEventHandlerTest : public ::testing::TestWithParam<IARM_Result_t> {
+protected:
+    void SetUp() override
+    {
+        iarmTestState = IarmTestState{};
+        iarmTestState.cleanupResult = GetParam();
+    }
+
+    void TearDown() override
+    {
+        iarmTestState = IarmTestState{};
+    }
+};
+
+TEST_P(TermEventHandlerTest, PerformsAllCleanupInOrder)
+{
+    EXPECT_EQ(0, rfc::term_event_handler());
+
+    const std::vector<std::string> expectedCalls = {"unregister", "disconnect", "term"};
+    EXPECT_EQ(expectedCalls, iarmTestState.cleanupCalls);
+    EXPECT_EQ(IARM_BUS_RDKVRFC_MGR_NAME, iarmTestState.unregisterOwner);
+    EXPECT_EQ(IARM_BUS_RDK_RFCMGR_DWNLD_CONFIGURATION, iarmTestState.unregisterEvent);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    CleanupResults, TermEventHandlerTest,
+    ::testing::Values(IARM_RESULT_SUCCESS, IARM_RESULT_IPCCORE_FAIL));
+#endif
+
 TEST(rfcMgrTest, isDnsResolve) {
     write_on_file(DNS_RESOLV_FILE, "nameserver 2.4.6.8");
     int result = isDnsResolve(DNS_RESOLV_FILE);
@@ -1344,11 +1683,99 @@ TEST(rfcMgrTest, removed_IP_ROUTE_File) {
     delete rfcmgrObj;
 }
 
+/*
+ * Test-binary override of sleep(): runs an optional hook instead of
+ * sleeping, otherwise behaves like the real sleep().
+ */
+static void (*g_sleepHook)(unsigned int callCount) = nullptr;
+static unsigned int g_sleepCallCount = 0;
+
+extern "C" unsigned int sleep(unsigned int seconds)
+{
+    if (g_sleepHook != nullptr) {
+        g_sleepHook(++g_sleepCallCount);
+        return 0;
+    }
+    usleep(seconds * 1000000U);
+    return 0;
+}
+
+static void createRouteFlagOnFourthSleep(unsigned int callCount)
+{
+    if (callCount == 4) {
+        write_on_file(IP_ROUTE_FLAG, "route available");
+    }
+}
+
+TEST(rfcMgrTest, CheckIProuteConnectivityRouteFlagPresent) {
+    write_on_file(IP_ROUTE_FLAG, "route available");
+    write_on_file(GATEWAYIP_FILE, "IPV4 8.8.4.4");
+    rfc::RFCManager *rfcmgrObj = new rfc::RFCManager();
+    EXPECT_TRUE(rfcmgrObj->CheckIProuteConnectivity(GATEWAYIP_FILE));
+    delete rfcmgrObj;
+    std::remove(IP_ROUTE_FLAG);
+}
+
+TEST(rfcMgrTest, CheckIProuteConnectivityUnknownIpType) {
+    write_on_file(IP_ROUTE_FLAG, "route available");
+    write_on_file(GATEWAYIP_FILE, "IPV8 1.2.3.4");
+    rfc::RFCManager *rfcmgrObj = new rfc::RFCManager();
+    EXPECT_TRUE(rfcmgrObj->CheckIProuteConnectivity(GATEWAYIP_FILE));
+    delete rfcmgrObj;
+    std::remove(IP_ROUTE_FLAG);
+}
+
+TEST(rfcMgrTest, CheckIProuteConnectivityRouteFlagAppearsOnLastRetry) {
+    std::remove(IP_ROUTE_FLAG);
+    write_on_file(GATEWAYIP_FILE, "IPV4 8.8.4.4");
+    g_sleepCallCount = 0;
+    g_sleepHook = createRouteFlagOnFourthSleep;
+    rfc::RFCManager *rfcmgrObj = new rfc::RFCManager();
+    EXPECT_FALSE(rfcmgrObj->CheckIProuteConnectivity(GATEWAYIP_FILE));
+    EXPECT_EQ(4u, g_sleepCallCount);
+    delete rfcmgrObj;
+    g_sleepHook = nullptr;
+    std::remove(IP_ROUTE_FLAG);
+}
+
+TEST(rfcMgrTest, CheckDeviceIsOnlineRouteConfigNotFound) {
+    std::remove(IP_ROUTE_FLAG);
+    write_on_file(GATEWAYIP_FILE, "IPV4 8.8.4.4");
+    write_on_file(DNS_RESOLV_FILE, "nameserver 2.4.6.8");
+    g_sleepCallCount = 0;
+    g_sleepHook = createRouteFlagOnFourthSleep;
+    rfc::RFCManager *rfcmgrObj = new rfc::RFCManager();
+    EXPECT_EQ(RFCMGR_DEVICE_OFFLINE, rfcmgrObj->CheckDeviceIsOnline());
+    delete rfcmgrObj;
+    g_sleepHook = nullptr;
+    std::remove(IP_ROUTE_FLAG);
+}
+
 TEST(rfcMgrTest, checkIPConnectivity) {
     rfc::RFCManager *rfcmgrObj = new rfc::RFCManager();
     bool result =  rfcmgrObj->CheckIPConnectivity();
     EXPECT_EQ(result, false);
     delete rfcmgrObj;
+}
+
+TEST(rfcMgrTest, checkIPConnectivityWithErouterIP) {
+    const std::string fakeBinDir = "/tmp/rfc_gtest_fake_dmcli";
+    const std::string fakeDmcli = fakeBinDir + "/dmcli";
+    const char* origPath = getenv("PATH");
+    std::string originalPath = origPath ? origPath : "";
+
+    ASSERT_EQ(0, system(("mkdir -p " + fakeBinDir).c_str()));
+    write_on_file(fakeDmcli, "#!/bin/sh\necho 192.168.100.10\n");
+    ASSERT_EQ(0, chmod(fakeDmcli.c_str(), 0755));
+    setenv("PATH", (fakeBinDir + ":" + originalPath).c_str(), 1);
+
+    rfc::RFCManager *rfcmgrObj = new rfc::RFCManager();
+    EXPECT_EQ("192.168.100.10", rfcmgrObj->getErouterIPAddress());
+    EXPECT_TRUE(rfcmgrObj->CheckIPConnectivity());
+    delete rfcmgrObj;
+
+    setenv("PATH", originalPath.c_str(), 1);
+    system(("rm -rf " + fakeBinDir).c_str());
 }
 
 TEST(rfcMgrTest, manageCronJob) {
@@ -2276,6 +2703,175 @@ TEST(rfcMgrTest, DbgSrv_Process_Locked_FileAbsent)
     simulated_http_code = 200;
 }
 
+
+#if !defined(RDKB_SUPPORT) && !defined(RDKC)
+static void skipConfigTestSleep(unsigned int)
+{
+}
+
+class ProcessConfigDataTest : public RuntimeFeaturePropertiesTest {
+protected:
+    void SetUp() override
+    {
+        RuntimeFeaturePropertiesTest::SetUp();
+        if (HasFatalFailure()) {
+            return;
+        }
+        SaveFile("/tmp/rfcdefaults.ini");
+        SaveFile(BS_STORE_FILENAME);
+        SaveFile("/opt/secure/RFC/tr181.list");
+        originalHttpCode_ = simulated_http_code;
+        originalCurlResult_ = simulated_curl_result;
+        originalResponse_ = simulated_response_body;
+        originalSleepHook_ = g_sleepHook;
+        originalSleepCount_ = g_sleepCallCount;
+        configureSecureSystemMock(1, 0);
+        simulated_http_code = 200;
+        simulated_curl_result = CURLE_OK;
+        simulated_response_body = "{\"statusCode\":0}";
+        g_sleepHook = skipConfigTestSleep;
+        WriteTestFile(BS_STORE_FILENAME, "");
+        WriteTestFile("/opt/secure/RFC/tr181.list", "");
+        WriteTestFile("/tmp/device.properties", "ENABLE_MAINTENANCE=false\n");
+    }
+
+    void TearDown() override
+    {
+        if (features_) {
+            FreeJson(features_);
+        }
+        configureSecureSystemMock(0, 0);
+        simulated_http_code = originalHttpCode_;
+        simulated_curl_result = originalCurlResult_;
+        simulated_response_body = originalResponse_;
+        g_sleepHook = originalSleepHook_;
+        g_sleepCallCount = originalSleepCount_;
+        RuntimeFeaturePropertiesTest::TearDown();
+    }
+
+    static void WriteTestFile(const char* path, const std::string& content)
+    {
+        std::ofstream file(path, std::ios::trunc);
+        ASSERT_TRUE(file.is_open()) << path;
+        file << content;
+        file.close();
+        ASSERT_FALSE(file.fail()) << path;
+    }
+
+    void PrepareConfig(const std::string& key, const std::string& value,
+                       const std::string& currentValue = "old")
+    {
+        ASSERT_NO_FATAL_FAILURE(
+            WriteTestFile("/tmp/rfcdefaults.ini", key + "=\"" + currentValue + "\"\n"));
+        std::string json = "[{\"name\":\"ConfigTest\",\"configData\":{\"tr181." +
+                           key + "\":\"" + value + "\"}}]";
+        features_ = ParseJsonStr(&json[0]);
+        ASSERT_NE(nullptr, features_);
+    }
+
+    JSON* features_ = nullptr;
+    long originalHttpCode_ = simulated_http_code;
+    CURLcode originalCurlResult_ = simulated_curl_result;
+    std::string originalResponse_ = simulated_response_body;
+    void (*originalSleepHook_)(unsigned int) = g_sleepHook;
+    unsigned int originalSleepCount_ = g_sleepCallCount;
+};
+
+TEST_F(ProcessConfigDataTest, UnchangedValueDoesNotRequestReboot)
+{
+    ASSERT_NO_FATAL_FAILURE(PrepareConfig("Device.DeviceInfo.TestParameter", "same", "same"));
+    RuntimeFeatureControlProcessor processor;
+    processor.isRebootRequired = false;
+
+    processor.processXconfResponseConfigDataPart(features_);
+
+    EXPECT_FALSE(processor.isRebootRequired);
+    EXPECT_EQ("TR181: Device.DeviceInfo.TestParameter same",
+              readFileContent("/opt/secure/RFC/tr181.list"));
+}
+
+TEST_F(ProcessConfigDataTest, EmptyValueIsRejected)
+{
+    ASSERT_NO_FATAL_FAILURE(PrepareConfig("Device.DeviceInfo.TestParameter", ""));
+    RuntimeFeatureControlProcessor processor;
+    processor.isRebootRequired = false;
+
+    processor.processXconfResponseConfigDataPart(features_);
+
+    EXPECT_TRUE(readFileContent("/opt/secure/RFC/tr181.list").empty());
+    EXPECT_FALSE(processor.isRebootRequired);
+}
+
+TEST_F(ProcessConfigDataTest, FailedXconfUrlValidationSkipsUpdate)
+{
+    ASSERT_NO_FATAL_FAILURE(PrepareConfig(BOOTSTRAP_XCONF_URL_KEY_STR, "https://mockxconf"));
+    simulated_http_code = 500;
+    RuntimeFeatureControlProcessor processor;
+    processor.isRebootRequired = false;
+
+    processor.processXconfResponseConfigDataPart(features_);
+
+    EXPECT_TRUE(processor._url_validation_in_progress);
+    EXPECT_TRUE(readFileContent("/opt/secure/RFC/tr181.list").empty());
+    EXPECT_FALSE(processor.isRebootRequired);
+}
+
+TEST_F(ProcessConfigDataTest, HttpsTelemetryUrlNotifiesTelemetry)
+{
+    ASSERT_NO_FATAL_FAILURE(PrepareConfig(TELEMETRY_CONFIG_URL, "https://mockxconf/telemetry"));
+    RuntimeFeatureControlProcessor processor;
+    processor.isRebootRequired = false;
+
+    processor.processXconfResponseConfigDataPart(features_);
+
+    EXPECT_EQ(1u, getTelemetryNotificationCount());
+    EXPECT_EQ(std::string("TR181: ") + TELEMETRY_CONFIG_URL + " https://mockxconf/telemetry",
+              readFileContent("/opt/secure/RFC/tr181.list"));
+}
+
+TEST_F(ProcessConfigDataTest, TelemetryNotificationFailureDoesNotDiscardUpdate)
+{
+    ASSERT_NO_FATAL_FAILURE(PrepareConfig(TELEMETRY_CONFIG_URL, "https://mockxconf/telemetry"));
+    configureSecureSystemMock(1, -1);
+    RuntimeFeatureControlProcessor processor;
+    processor.isRebootRequired = false;
+
+    processor.processXconfResponseConfigDataPart(features_);
+
+    EXPECT_EQ(1u, getTelemetryNotificationCount());
+    EXPECT_EQ(std::string("TR181: ") + TELEMETRY_CONFIG_URL + " https://mockxconf/telemetry",
+              readFileContent("/opt/secure/RFC/tr181.list"));
+}
+
+TEST_F(ProcessConfigDataTest, NonHttpsTelemetryUrlDoesNotNotifyTelemetry)
+{
+    ASSERT_NO_FATAL_FAILURE(PrepareConfig(TELEMETRY_CONFIG_URL, "http://mockxconf/telemetry"));
+    RuntimeFeatureControlProcessor processor;
+    processor.isRebootRequired = false;
+
+    processor.processXconfResponseConfigDataPart(features_);
+
+    EXPECT_EQ(0u, getTelemetryNotificationCount());
+    EXPECT_EQ(std::string("TR181: ") + TELEMETRY_CONFIG_URL + " http://mockxconf/telemetry",
+              readFileContent("/opt/secure/RFC/tr181.list"));
+}
+
+TEST_F(ProcessConfigDataTest, AccountUpdateNotifiesTelemetryAndRequestsMaintenanceReboot)
+{
+    ASSERT_NO_FATAL_FAILURE(PrepareConfig(RFC_ACCOUNT_ID_KEY_STR, "123456789"));
+    ASSERT_NO_FATAL_FAILURE(
+        WriteTestFile("/tmp/device.properties", "ENABLE_MAINTENANCE=true\n"));
+    RuntimeFeatureControlProcessor processor;
+    processor.isRebootRequired = false;
+
+    processor.processXconfResponseConfigDataPart(features_);
+
+    EXPECT_EQ(1u, getAccountNotificationCount());
+    EXPECT_TRUE(processor.isRebootRequired);
+    EXPECT_EQ(std::string("TR181: ") + RFC_ACCOUNT_ID_KEY_STR + " 123456789",
+              readFileContent("/opt/secure/RFC/tr181.list"));
+}
+#endif
 
 GTEST_API_ int main(int argc, char *argv[]){
     ::testing::InitGoogleTest(&argc, argv);

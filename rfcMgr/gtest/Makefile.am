@@ -18,6 +18,7 @@
 ##########################################################################
 
 AUTOMAKE_OPTIONS = subdir-objects
+noinst_HEADERS = mocks/iarm_test_state.h mocks/secure_wrapper_test.h
 # Define the program name and the source files
 bin_PROGRAMS = rfcMgr_gtest rfcapi_gtest tr181api_gtest utils_gtest
 

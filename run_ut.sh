@@ -69,6 +69,11 @@ make
 ./tr181api_gtest
 ./utils_gtest
 
+cd $TOP_DIR/rfcMgr/
+gcov -b -c rfcMgr_gtest-rfc_xconf_handler.gcno
+cat  rfc_xconf_handler.cpp.gcov
+
+
 if [ $? -ne 0 ]; then
     echo "Unit tests failed"
     exit 1
