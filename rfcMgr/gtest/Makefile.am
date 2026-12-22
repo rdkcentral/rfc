@@ -18,6 +18,7 @@
 ##########################################################################
 
 AUTOMAKE_OPTIONS = subdir-objects
+noinst_HEADERS = mocks/iarm_test_state.h mocks/secure_wrapper_test.h
 # Define the program name and the source files
 bin_PROGRAMS = rfcMgr_gtest rfcapi_gtest tr181api_gtest utils_gtest
 
@@ -39,6 +40,7 @@ rfcMgr_gtest_SOURCES = $(TOP_DIR)/rfcMgr/rfc_manager.cpp $(TOP_DIR)/rfcMgr/rfc_c
 
 rfcMgr_gtest_CPPFLAGS = $(COMMON_CPPFLAGS) -DLIBRDKCERTSELECTOR
 rfcMgr_gtest_LDADD = $(COMMON_LDADD)
+rfcMgr_gtest_LDFLAGS = -Wl,--wrap=open -Wl,--wrap=fdopen -Wl,--wrap=fwrite -Wl,--wrap=fclose
 rfcMgr_gtest_CXXFLAGS = $(COMMON_CXXFLAGS)
 
 
