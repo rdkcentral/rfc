@@ -1,6 +1,6 @@
 # RFC L2 Coverage Report
 
-**Generated:** 2026-12-15  
+**Generated:** 2026-12-23  
 **Component:** `RFC` (`rfcMgr, rfcapi, tr181api, utils`)  
 **Test suite:** `test/functional-tests/tests`  
 **Coverage tool:** lcov (source-level instrumentation via `--coverage`)
