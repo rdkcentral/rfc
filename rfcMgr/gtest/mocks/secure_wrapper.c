@@ -31,6 +31,7 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include "secure_wrapper_test.h"
 
 #ifdef WITH_RDKLOGGER
 #  include "rdk_debug.h"
@@ -803,7 +804,45 @@ static task ** v_secure_system_internal(const char *format, va_list *ap) {
 	return command_parser(format, ap).task_list;
 }
 
+static int secureSystemMockEnabled = 0;
+static int telemetryMockResult = 0;
+static unsigned int telemetryNotificationCount = 0;
+static unsigned int accountNotificationCount = 0;
+
+void configureSecureSystemMock(int enabled, int telemetryResult)
+{
+    secureSystemMockEnabled = enabled;
+    telemetryMockResult = telemetryResult;
+    telemetryNotificationCount = 0;
+    accountNotificationCount = 0;
+}
+
+unsigned int getTelemetryNotificationCount(void)
+{
+    return telemetryNotificationCount;
+}
+
+unsigned int getAccountNotificationCount(void)
+{
+    return accountNotificationCount;
+}
+
 int v_secure_system(const char *format, ...) {
+    if (secureSystemMockEnabled) {
+        char command[1024];
+        va_list args;
+        va_start(args, format);
+        vsnprintf(command, sizeof(command), format, args);
+        va_end(args);
+        if (strcmp(command, "killall -12 telemetry2_0") == 0) {
+            ++telemetryNotificationCount;
+            return telemetryMockResult;
+        }
+        if (strstr(command, "SYST_INFO_ACCID_set") != NULL) {
+            ++accountNotificationCount;
+        }
+        return 0;
+    }
 	int ret = -1;
 	pid_t child_pid = 0; // CID 178415 : Branch past initialization (PW.BRANCH_PAST_INITIALIZATION)
 	task **task_list;

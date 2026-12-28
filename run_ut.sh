@@ -49,8 +49,7 @@ rm ./gtest/rfcapi_gtest
 rm ./gtest/tr181api_gtest
 rm ./gtest/utils_gtest
 
-automake --add-missing
-autoreconf --install
+autoreconf --install --force
 
 
 ./configure

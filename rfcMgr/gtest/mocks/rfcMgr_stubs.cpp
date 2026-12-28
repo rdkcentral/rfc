@@ -19,11 +19,15 @@
 */
 
 #include "libIBus.h"
+#include "iarm_test_state.h"
 #include <cstdlib> 
+
+IarmTestState iarmTestState;
 
 IARM_Result_t IARM_Bus_Init(const char *name)
 {
-    IARM_Result_t retCode = IARM_RESULT_SUCCESS;
+    ++iarmTestState.initCalls;
+    IARM_Result_t retCode = iarmTestState.initResult;
     if (name == NULL) {
         retCode = IARM_RESULT_INVALID_PARAM;
     }
@@ -32,31 +36,35 @@ IARM_Result_t IARM_Bus_Init(const char *name)
 
 IARM_Result_t IARM_Bus_Connect(void)
 {
-    IARM_Result_t retCode = IARM_RESULT_SUCCESS;
+    ++iarmTestState.connectCalls;
+    IARM_Result_t retCode = iarmTestState.connectResult;
+    if (retCode == IARM_RESULT_SUCCESS || retCode == IARM_RESULT_INVALID_STATE) {
+        iarmTestState.registered = 1;
+    }
     return retCode;
 }
 
 IARM_Result_t IARM_Bus_Disconnect(void)
 {
-        IARM_Result_t retCode = IARM_RESULT_SUCCESS;
-        return retCode;
+    iarmTestState.cleanupCalls.push_back("disconnect");
+    return iarmTestState.cleanupResult;
 }
 
 IARM_Result_t IARM_Bus_Term(void)
 {
-        IARM_Result_t retCode = IARM_RESULT_SUCCESS;
-        return retCode;
+    iarmTestState.cleanupCalls.push_back("term");
+    return iarmTestState.cleanupResult;
 }
 
 IARM_Result_t IARM_Bus_IsConnected(const char *memberName, int *isRegistered)
 {
+    ++iarmTestState.isConnectedCalls;
     IARM_Result_t retCode = IARM_RESULT_SUCCESS;
     if (memberName == NULL) {
         retCode = IARM_RESULT_INVALID_PARAM;
         *isRegistered = 0;
     } else {
-        /*Always return - registered as true*/
-        *isRegistered = 1;
+        *isRegistered = iarmTestState.registered;
     }
 
     return retCode;
@@ -64,11 +72,15 @@ IARM_Result_t IARM_Bus_IsConnected(const char *memberName, int *isRegistered)
 
 IARM_Result_t IARM_Bus_RegisterEventHandler(const char* ownerName, IARM_EventId_t eventId, IARM_EventHandler_t handler)
 {
+    ++iarmTestState.registerCalls;
+    iarmTestState.handler = handler;
     IARM_Result_t retCode = IARM_RESULT_SUCCESS;
     return retCode;
 }
 IARM_Result_t IARM_Bus_UnRegisterEventHandler(const char* ownerName, IARM_EventId_t eventId)
 {
-    IARM_Result_t retCode = IARM_RESULT_SUCCESS;
-    return retCode;
+    iarmTestState.cleanupCalls.push_back("unregister");
+    iarmTestState.unregisterOwner = ownerName;
+    iarmTestState.unregisterEvent = eventId;
+    return iarmTestState.cleanupResult;
 }
